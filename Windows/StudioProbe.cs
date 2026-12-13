@@ -159,6 +159,7 @@ internal static class StudioProbe
                 }
             };
             Application.Run(form);
+            Console.WriteLine("Windows form closed. Completed all three inputs: " + complete);
             return complete ? 0 : 1;
         }
     }

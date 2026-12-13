@@ -90,12 +90,15 @@ function Test-InstalledStudio([string]$InstallDir) {
         & $compiler @compilerArgs $source
         if ($LASTEXITCODE -ne 0) { throw 'Studio test harness compilation failed.' }
         Copy-Item -LiteralPath (Join-Path $InstallDir 'Cadence.exe.config') -Destination "$probe.config"
-        $proc = Start-Process -FilePath $probe -WorkingDirectory $InstallDir -PassThru -NoNewWindow
-        if (-not $proc.WaitForExit(720000)) {
-            $proc.Kill()
-            throw 'The Studio test harness did not close.'
+        Push-Location -LiteralPath $InstallDir
+        try {
+            & $probe
+            $result = $LASTEXITCODE
+        } finally {
+            Pop-Location
         }
-        if ($proc.ExitCode -ne 0) { throw 'The installed Studio form failed to transcribe.' }
+        Write-Host "Windows form test exit code $result"
+        if ($result -ne 0) { throw "The Windows form test exited with code $result." }
     } finally {
         Remove-Item -LiteralPath $probe, "$probe.config" -ErrorAction SilentlyContinue
     }
