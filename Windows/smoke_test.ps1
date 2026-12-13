@@ -72,7 +72,24 @@ function Test-CadenceWindow {
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     $exe = Join-Path $installDir 'Cadence.exe'
-    $app = Start-Process -FilePath $exe -WorkingDirectory $installDir -WindowStyle Normal -PassThru
+    # Only this hosted test process gets a WebView2 automation port. Nothing
+    # is added to the app, the user's profile, or the installed interpreter.
+    $wheel = Join-Path $env:RUNNER_TEMP 'websocket_client-1.8.0-py3-none-any.whl'
+    Get-CheckedDownload 'https://files.pythonhosted.org/packages/5a/84/44687a29792a70e111c5c477230a72c4b957d88d16141199bf9acb7537a3/websocket_client-1.8.0-py3-none-any.whl' $wheel
+    if ((Get-FileHash -LiteralPath $wheel -Algorithm SHA256).Hash -ne '17b44cc997f5c498e809b22cdf2d9c7a9e71c02c8cc2b6c56e7c2d1239bfa526') {
+        throw 'Unexpected test client hash.'
+    }
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
+    $listener.Stop()
+    $previous = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+    try {
+        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$port"
+        $app = Start-Process -FilePath $exe -WorkingDirectory $installDir -WindowStyle Normal -PassThru
+    } finally {
+        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $previous
+    }
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(100)
         while ([DateTime]::UtcNow -lt $deadline) {
@@ -87,6 +104,27 @@ function Test-CadenceWindow {
             }
             if ($app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle -like '*Harbor Lights*') {
                 Write-Host "The visible app window loaded $($app.MainWindowTitle)"
+                $filter = "ParentProcessId = $($app.Id) AND Name = 'python.exe'"
+                $children = @(Get-CimInstance -ClassName Win32_Process -Filter $filter)
+                if ($children.Count -ne 1 -or $children[0].ExecutablePath -ne $python -or
+                    $children[0].CommandLine -notmatch '--session\s+"([^"]+)"') {
+                    throw 'Could not identify the private session of the launched engine.'
+                }
+                $session = $Matches[1]
+                if ((Split-Path -Parent $session) -ne [IO.Path]::GetTempPath().TrimEnd('\') -or
+                    (Split-Path -Leaf $session) -cnotmatch '\ACadence-[a-f0-9]{32}\z') {
+                    throw 'Unexpected engine session layout.'
+                }
+                & $python -B -s -E -X utf8 -u (Join-Path $PSScriptRoot 'smoke_test.py') --ui $port $session $wheel
+                if ($LASTEXITCODE -ne 0) {
+                    $child = Get-Process -Id $children[0].ProcessId -ErrorAction SilentlyContinue
+                    if ($child) {
+                        Write-Warning "Engine still running. CPU seconds $([math]::Round($child.CPU,1)), memory $([int]($child.WorkingSet64/1MB)) MB."
+                    } else {
+                        Write-Warning 'The desktop engine exited during the UI check.'
+                    }
+                    throw 'WebView transcription failed. See the last visible stage above.'
+                }
                 if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000)) {
                     throw 'The demo window did not close normally.'
                 }
