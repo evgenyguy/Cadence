@@ -68,26 +68,44 @@ function Get-DialogText([int]$ProcessId) {
     }
 }
 
+function Test-InstalledStudio([string]$InstallDir) {
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {
+        throw 'This probe runs only in Windows CI.'
+    }
+    $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    $probe = Join-Path $InstallDir 'StudioProbe.exe'
+    $source = Join-Path $PSScriptRoot 'StudioProbe.cs'
+    $refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll',
+              'System.Windows.Forms.dll', 'Microsoft.CSharp.dll',
+              (Join-Path $InstallDir 'Microsoft.Web.WebView2.Core.dll'),
+              (Join-Path $InstallDir 'Microsoft.Web.WebView2.WinForms.dll'))
+    $compilerArgs = @('/nologo', '/platform:x64', '/target:exe', '/langversion:5', "/out:$probe")
+    foreach ($assembly in $refs) {
+        $compilerArgs += "/reference:$assembly"
+    }
+    if ((Test-Path $probe) -or (Test-Path "$probe.config")) {
+        throw 'Unexpected existing test files.'
+    }
+    try {
+        & $compiler @compilerArgs $source
+        if ($LASTEXITCODE -ne 0) { throw 'Studio test harness compilation failed.' }
+        Copy-Item -LiteralPath (Join-Path $InstallDir 'Cadence.exe.config') -Destination "$probe.config"
+        $proc = Start-Process -FilePath $probe -WorkingDirectory $InstallDir -PassThru -NoNewWindow
+        if (-not $proc.WaitForExit(720000)) {
+            $proc.Kill()
+            throw 'The Studio test harness did not close.'
+        }
+        if ($proc.ExitCode -ne 0) { throw 'The installed Studio form failed to transcribe.' }
+    } finally {
+        Remove-Item -LiteralPath $probe, "$probe.config" -ErrorAction SilentlyContinue
+    }
+}
+
 function Test-CadenceWindow {
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     $exe = Join-Path $installDir 'Cadence.exe'
-    # Only this hosted test process gets a WebView2 automation port. Nothing
-    # is added to the app, the user's profile, or the installed interpreter.
-    $wheel = Join-Path $env:RUNNER_TEMP 'websocket_client-1.8.0-py3-none-any.whl'
-    Get-CheckedDownload 'https://files.pythonhosted.org/packages/5a/84/44687a29792a70e111c5c477230a72c4b957d88d16141199bf9acb7537a3/websocket_client-1.8.0-py3-none-any.whl' $wheel
-    if ((Get-FileHash -LiteralPath $wheel -Algorithm SHA256).Hash -ne '17b44cc997f5c498e809b22cdf2d9c7a9e71c02c8cc2b6c56e7c2d1239bfa526') {
-        throw 'Unexpected test client hash.'
-    }
-    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
-    $listener.Start()
-    $port = $listener.LocalEndpoint.Port
-    $listener.Stop()
-    $launch = [System.Diagnostics.ProcessStartInfo]::new($exe)
-    $launch.UseShellExecute = $false
-    $launch.WorkingDirectory = $installDir
-    $launch.EnvironmentVariables['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = "--remote-debugging-port=$port"
-    $app = [System.Diagnostics.Process]::Start($launch)
+    $app = Start-Process -FilePath $exe -WorkingDirectory $installDir -WindowStyle Normal -PassThru
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(100)
         while ([DateTime]::UtcNow -lt $deadline) {
@@ -102,31 +120,6 @@ function Test-CadenceWindow {
             }
             if ($app.MainWindowHandle -ne [IntPtr]::Zero -and $app.MainWindowTitle -like '*Harbor Lights*') {
                 Write-Host "The visible app window loaded $($app.MainWindowTitle)"
-                $filter = "ParentProcessId = $($app.Id) AND Name = 'python.exe'"
-                $children = @(Get-CimInstance -ClassName Win32_Process -Filter $filter)
-                if ($children.Count -ne 1 -or $children[0].ExecutablePath -ne $python -or
-                    $children[0].CommandLine -notmatch '--session\s+"([^"]+)"') {
-                    throw 'Could not identify the private session of the launched engine.'
-                }
-                $session = $Matches[1]
-                $filter = "ParentProcessId = $($app.Id) AND Name = 'msedgewebview2.exe'"
-                $browsers = @(Get-CimInstance -ClassName Win32_Process -Filter $filter)
-                $configured = @($browsers | Where-Object { $_.CommandLine -like "*--remote-debugging-port=$port*" })
-                Write-Host "Found $($browsers.Count) WebView2 hosts, $($configured.Count) with the requested test port."
-                if ((Split-Path -Parent $session) -ne [IO.Path]::GetTempPath().TrimEnd('\') -or
-                    (Split-Path -Leaf $session) -cnotmatch '\ACadence-[a-f0-9]{32}\z') {
-                    throw 'Unexpected engine session layout.'
-                }
-                & $python -B -s -E -X utf8 -u (Join-Path $PSScriptRoot 'smoke_test.py') --ui $port $session $wheel
-                if ($LASTEXITCODE -ne 0) {
-                    $child = Get-Process -Id $children[0].ProcessId -ErrorAction SilentlyContinue
-                    if ($child) {
-                        Write-Warning "Engine still running. CPU seconds $([math]::Round($child.CPU,1)), memory $([int]($child.WorkingSet64/1MB)) MB."
-                    } else {
-                        Write-Warning 'The desktop engine exited during the UI check.'
-                    }
-                    throw 'WebView transcription failed. See the last visible stage above.'
-                }
                 if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(15000)) {
                     throw 'The demo window did not close normally.'
                 }
@@ -191,6 +184,7 @@ try {
     $windowFailure = $null
     try {
         Test-CadenceWindow
+        Test-InstalledStudio $installDir
     } catch {
         $windowFailure = $_.Exception.Message
         Write-Warning $windowFailure
