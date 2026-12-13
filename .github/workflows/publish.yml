@@ -78,7 +78,9 @@ jobs:
                  . == "Windows/StudioProbe.cs" or . == "Windows/smoke_test.ps1" or . == "Windows/smoke_test.py"))'
             job=$(gh api "$repo/actions/runs/$RETEST/jobs" --jq '.jobs[] | select(.name=="smoke" and .conclusion=="success") | .id')
             [[ "$job" =~ ^[0-9]+$ ]]
-            gh api "$repo/actions/jobs/$job/logs" > "$RUNNER_TEMP/verified.log"
+            # Jobs can include ANSI colors. Keep the raw log off the terminal
+            # and match only the test result lines and the full SHA-256.
+            gh api --allow-escape-sequences "$repo/actions/jobs/$job/logs" > "$RUNNER_TEMP/verified.log"
             grep -iFq "Verified installer SHA-256 $WINDOWS_HASH" "$RUNNER_TEMP/verified.log"
             for title in "Microphone recording" "System audio recording" "all"; do
               grep -Eq " $title [+][0-9.,]+s success, bass [1-9][0-9]* and drums [1-9]" "$RUNNER_TEMP/verified.log"
