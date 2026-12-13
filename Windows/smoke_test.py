@@ -26,11 +26,15 @@ class WebView:
     def __init__(self, port):
         import websocket
         self.serial = 0
-        for _ in range(30):
+        for attempt in range(6):
             try:
                 pages = self.read(port, "/json/list")
-            except OSError:
+            except OSError as exc:
+                if not attempt:
+                    print("Test bridge connection", type(exc).__name__, exc.errno)
                 pages = []
+            if not attempt:
+                print("Test WebView2 pages found", len(pages))
             for item in pages:
                 url = item.get("url", "")
                 ws = item.get("webSocketDebuggerUrl", "")

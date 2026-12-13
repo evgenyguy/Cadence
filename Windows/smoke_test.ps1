@@ -83,13 +83,11 @@ function Test-CadenceWindow {
     $listener.Start()
     $port = $listener.LocalEndpoint.Port
     $listener.Stop()
-    $previous = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
-    try {
-        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$port"
-        $app = Start-Process -FilePath $exe -WorkingDirectory $installDir -WindowStyle Normal -PassThru
-    } finally {
-        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $previous
-    }
+    $launch = [System.Diagnostics.ProcessStartInfo]::new($exe)
+    $launch.UseShellExecute = $false
+    $launch.WorkingDirectory = $installDir
+    $launch.EnvironmentVariables['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = "--remote-debugging-port=$port"
+    $app = [System.Diagnostics.Process]::Start($launch)
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(100)
         while ([DateTime]::UtcNow -lt $deadline) {
@@ -111,6 +109,10 @@ function Test-CadenceWindow {
                     throw 'Could not identify the private session of the launched engine.'
                 }
                 $session = $Matches[1]
+                $filter = "ParentProcessId = $($app.Id) AND Name = 'msedgewebview2.exe'"
+                $browsers = @(Get-CimInstance -ClassName Win32_Process -Filter $filter)
+                $configured = @($browsers | Where-Object { $_.CommandLine -like "*--remote-debugging-port=$port*" })
+                Write-Host "Found $($browsers.Count) WebView2 hosts, $($configured.Count) with the requested test port."
                 if ((Split-Path -Parent $session) -ne [IO.Path]::GetTempPath().TrimEnd('\') -or
                     (Split-Path -Leaf $session) -cnotmatch '\ACadence-[a-f0-9]{32}\z') {
                     throw 'Unexpected engine session layout.'

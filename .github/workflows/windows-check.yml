@@ -11,9 +11,14 @@ name: Windows installer check
         description: Expected SHA-256 of Cadence-Setup-x64.exe
         required: true
         type: string
+      build_run:
+        description: Optional build run ID to test its Windows artifact before publication
+        required: false
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   smoke:
@@ -23,9 +28,17 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Verify, install, launch and test the published Windows build
+      - uses: actions/download-artifact@v6
+        if: inputs.build_run != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run }}
+          name: Windows-x64
+          path: ${{ runner.temp }}
+      - name: Verify, install, launch and test the Windows build
         shell: powershell
         env:
+          TEST_LOCAL_BUILD: ${{ inputs.build_run != '' }}
           RELEASE_TAG: ${{ inputs.tag }}
           INSTALLER_SHA256: ${{ inputs.sha256 }}
         run: .\Windows\smoke_test.ps1
