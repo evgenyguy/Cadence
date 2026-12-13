@@ -1,0 +1,66 @@
+name: Attach tested installers to a prerelease
+
+"on":
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing prerelease tag
+        required: true
+        type: string
+      build_run:
+        description: Successful desktop build run ID from main
+        required: true
+        type: string
+      windows_sha256:
+        description: Installer digest recorded by the Windows build
+        required: true
+        type: string
+      mac_sha256:
+        description: ZIP digest recorded by the Mac build
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check the source, build results and hashes before adding the files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          BUILD: ${{ inputs.build_run }}
+          WINDOWS_HASH: ${{ inputs.windows_sha256 }}
+          MAC_HASH: ${{ inputs.mac_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD" =~ ^[0-9]+$ && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$WINDOWS_HASH" =~ ^[0-9a-f]{64}$ && "$MAC_HASH" =~ ^[0-9a-f]{64}$ ]]
+          repo="repos/$GH_REPO"
+          gh api "$repo/releases/tags/$TAG" | jq -e '.prerelease and (.draft | not)'
+          run=$(gh api "$repo/actions/runs/$BUILD")
+          jq -e '.path == ".github/workflows/build.yml" and .event == "workflow_dispatch"
+            and .head_branch == "main" and .conclusion == "success"
+            and .head_repository.full_name == env.GH_REPO' <<<"$run"
+          commit=$(jq -r .head_sha <<<"$run")
+          # A test-only change after the tag is OK. Release code must match.
+          gh api "$repo/compare/$TAG...$commit" | jq -e '
+            .behind_by == 0 and (.files | length) < 300 and
+            all(.files[]; .status != "renamed" and
+              (.filename | startswith(".github/workflows/") or
+               . == "Windows/smoke_test.ps1" or . == "Windows/smoke_test.py"))'
+          gh run download "$BUILD" -n Windows-x64 -D windows
+          gh run download "$BUILD" -n Mac-Apple-Silicon -D mac
+          win=windows/Cadence-Setup-x64.exe
+          mac=mac/Cadence-Mac-Apple-Silicon.zip
+          [[ -f "$win" && ! -L "$win" && -f "$mac" && ! -L "$mac" ]]
+          printf '%s  %s\n' "$WINDOWS_HASH" "$win" "$MAC_HASH" "$mac" | sha256sum --check
+          gh release upload "$TAG" "$win" "$mac"
