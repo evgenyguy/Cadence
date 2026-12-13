@@ -8,8 +8,12 @@ name: Attach tested installers to a prerelease
         required: true
         type: string
       build_run:
-        description: Successful desktop build run ID from main
+        description: Desktop build run ID from main
         required: true
+        type: string
+      windows_retest:
+        description: Optional successful Windows installer check for the very same binary after a test harness fix
+        required: false
         type: string
       windows_sha256:
         description: Installer digest recorded by the Windows build
@@ -38,6 +42,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
           BUILD: ${{ inputs.build_run }}
+          RETEST: ${{ inputs.windows_retest }}
           WINDOWS_HASH: ${{ inputs.windows_sha256 }}
           MAC_HASH: ${{ inputs.mac_sha256 }}
         run: |
@@ -48,9 +53,37 @@ jobs:
           gh api "$repo/releases/tags/$TAG" | jq -e '.prerelease and (.draft | not)'
           run=$(gh api "$repo/actions/runs/$BUILD")
           jq -e '.path == ".github/workflows/build.yml" and .event == "workflow_dispatch"
-            and .head_branch == "main" and .conclusion == "success"
+            and .head_branch == "main" and .status == "completed"
             and .head_repository.full_name == env.GH_REPO' <<<"$run"
           commit=$(jq -r .head_sha <<<"$run")
+          if [[ -z "$RETEST" ]]; then
+            jq -e '.conclusion == "success"' <<<"$run"
+          else
+            # Never rebuild or substitute an installer when only the UI test changed.
+            # Require both build jobs, then verify the independent installer's digest
+            # and the recorded results for all three inputs from the hosted runner.
+            [[ "$RETEST" =~ ^[0-9]+$ ]]
+            gh api "$repo/actions/runs/$BUILD/jobs" | jq -e '
+              [.jobs[] | select(.conclusion == "success") | .name] |
+              (index("mac") != null and index("windows-build") != null)'
+            checked=$(gh api "$repo/actions/runs/$RETEST")
+            jq -e '.path == ".github/workflows/windows-check.yml" and .event == "workflow_dispatch"
+              and .head_branch == "main" and .conclusion == "success"
+              and .head_repository.full_name == env.GH_REPO' <<<"$checked"
+            revision=$(jq -r .head_sha <<<"$checked")
+            gh api "$repo/compare/$commit...$revision" | jq -e '
+              .behind_by == 0 and (.files | length) < 300 and
+              all(.files[]; .status != "renamed" and
+                (.filename | startswith(".github/workflows/") or
+                 . == "Windows/StudioProbe.cs" or . == "Windows/smoke_test.ps1" or . == "Windows/smoke_test.py"))'
+            job=$(gh api "$repo/actions/runs/$RETEST/jobs" --jq '.jobs[] | select(.name=="smoke" and .conclusion=="success") | .id')
+            [[ "$job" =~ ^[0-9]+$ ]]
+            gh api "$repo/actions/jobs/$job/logs" > "$RUNNER_TEMP/verified.log"
+            grep -iFq "Verified installer SHA-256 $WINDOWS_HASH" "$RUNNER_TEMP/verified.log"
+            for title in "Microphone recording" "System audio recording" "all"; do
+              grep -Eq " $title [+][0-9.,]+s success, bass [1-9][0-9]* and drums [1-9]" "$RUNNER_TEMP/verified.log"
+            done
+          fi
           # A test-only change after the tag is OK. Release code must match.
           gh api "$repo/compare/$TAG...$commit" | jq -e '
             .behind_by == 0 and (.files | length) < 300 and
