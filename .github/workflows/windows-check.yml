@@ -1,0 +1,31 @@
+name: Windows installer check
+
+"on":
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v0.2.0
+        required: true
+        type: string
+      sha256:
+        description: Expected SHA-256 of Cadence-Setup-x64.exe
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify, install, launch and test the published Windows build
+        shell: powershell
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          INSTALLER_SHA256: ${{ inputs.sha256 }}
+        run: .\Windows\smoke_test.ps1
