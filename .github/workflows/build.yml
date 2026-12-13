@@ -1,0 +1,86 @@
+name: Build and test desktop apps
+
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Install the NSIS compiler and build Windows x64
+        run: |
+          brew install makensis
+          bash build_windows.sh
+      - id: hash
+        run: |
+          digest=$(shasum -a 256 output/windows/Cadence-Setup-x64.exe | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Windows setup SHA-256 $digest"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-x64
+          path: output/windows/Cadence-Setup-x64.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  windows-test:
+    needs: windows-build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: Windows-x64
+          path: ${{ runner.temp }}
+      - name: Install, launch, analyze, export, reopen and uninstall
+        shell: powershell
+        env:
+          TEST_LOCAL_BUILD: "true"
+          INSTALLER_SHA256: ${{ needs.windows-build.outputs.digest }}
+        run: .\Windows\smoke_test.ps1
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build and test Apple silicon
+        run: |
+          bash build_mac.sh build/mac/Cadence.app
+          .venv/bin/python -B -m unittest discover -s tests -v
+          cd build/mac
+          zip -q -r -y -X Cadence-Mac-Apple-Silicon.zip Cadence.app
+          unzip -q Cadence-Mac-Apple-Silicon.zip -d check
+          codesign --verify --strict --verbose=2 check/Cadence.app
+          shasum -a 256 Cadence-Mac-Apple-Silicon.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mac-Apple-Silicon
+          path: build/mac/Cadence-Mac-Apple-Silicon.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3

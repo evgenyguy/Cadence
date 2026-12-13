@@ -5,7 +5,7 @@ Set-StrictMode -Version Latest
 if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_OS -cne 'Windows') {
     throw 'Use the Windows installer check workflow on a fresh hosted runner.'
 }
-if ($env:RELEASE_TAG -cnotmatch '\Av[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\z') {
+if ($env:TEST_LOCAL_BUILD -ne 'true' -and $env:RELEASE_TAG -cnotmatch '\Av[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\z') {
     throw 'Expected a release tag such as v0.2.0.'
 }
 if ($env:INSTALLER_SHA256 -cnotmatch '\A[0-9a-fA-F]{64}\z') {
@@ -108,8 +108,10 @@ function Test-CadenceWindow {
 
 $artifact = 'Cadence-Setup-x64.exe'
 $installer = Join-Path $env:RUNNER_TEMP $artifact
-$url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$artifact"
-Get-CheckedDownload $url $installer
+if ($env:TEST_LOCAL_BUILD -ne 'true') {
+    $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$artifact"
+    Get-CheckedDownload $url $installer
+}
 $actualHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
 if ($actualHash -ne $env:INSTALLER_SHA256) {
     throw "Installer SHA-256 mismatch. Downloaded $actualHash."
