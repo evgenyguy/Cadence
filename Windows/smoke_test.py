@@ -80,7 +80,7 @@ class WebView:
                 title: text('title'), demo: !get('badge').hidden,
                 error: open && text('why'), stage: open && text('stage'),
                 pct: open ? parseInt(text('pct')) || 0 : 0,
-                page: sheet?.complete && sheet.naturalWidth > 0,
+                page: Boolean(sheet?.complete && sheet.naturalWidth > 0),
                 revision: sheet && new URL(sheet.src).searchParams.get('v'),
                 notes: Object.fromEntries(Array.from(document.querySelectorAll('#parts [data-part]'),
                     line => [line.dataset.part, Number(line.querySelector('.count').textContent)]))

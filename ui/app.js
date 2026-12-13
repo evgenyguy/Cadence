@@ -360,19 +360,39 @@ $("redo").onclick=()=>historyStep("redo")
 for(const btn of $("exports").children) btn.onclick=()=>save(btn.dataset.save)
 async function analyze(title,file) {
   audio.pause()
-  modal("analysis",'<h2>Transcribing music</h2><p id="song"></p><div class="row"><span id="stage">Reading audio</span><span id="pct">0%</span></div><div class="progress"><div id="bar"></div></div><p>Longer songs can take several minutes. Keep Cadence open while it works.</p><div class="buttons"><button class="outline" id="cancel">Cancel</button></div>')
+  modal("analysis",'<h2>Transcribing music</h2><p id="song"></p><div class="row"><span id="stage" role="status">Opening audio</span><span id="pct"></span></div><div class="progress"><div class="starting" id="bar"></div></div><p id="analysisHint"></p><div class="buttons"><span id="analysisTime"></span><button class="outline" id="cancel">Cancel</button></div>')
   $("song").textContent=title
-  $("cancel").disabled=true
+  const cancel=$("cancel"), elapsed=$("analysisTime"), hint=$("analysisHint")
+  const started=performance.now()
+  let lastReply=started, stopping=false
+  function updateTime(){
+    const now=performance.now()
+    elapsed.textContent=clock((now-started)/1000)+" elapsed"
+    const waiting=now-lastReply>20000
+    hint.textContent=waiting
+      ? "Waiting for the local engine to respond. Keep Cadence open to preserve this take."
+      : "Longer songs can take several minutes. Keep Cadence open while it works."
+  }
+  updateTime()
+  const timer=setInterval(updateTime,1000)
+  cancel.disabled=true
   try {
     await api((file?"import":"recording")+"?title="+encodeURIComponent(title),file||"")
-    $("cancel").disabled=false
-    $("cancel").onclick=async()=>{
-      $("cancel").disabled=true
-      $("cancel").textContent="Stopping…"
-      await api("cancel","")
+    cancel.disabled=false
+    cancel.onclick=async()=>{
+      stopping=true
+      cancel.disabled=true
+      cancel.textContent="Stopping…"
+      try{await api("cancel","")}
+      catch{
+        stopping=false
+        cancel.disabled=false
+        cancel.textContent="Retry cancel"
+      }
     }
     while(modalMode==="analysis"){
       const job=await api("job")
+      lastReply=performance.now()
       if(job.state==="ready"){
         const score=await api("score")
         dirty=true
@@ -383,12 +403,14 @@ async function analyze(title,file) {
       }
       if(job.state==="cancelled") return closeModal()
       if(job.state==="error") throw Error(job.message)
-      $("pct").textContent=job.progress+"%"
+      $("pct").textContent=job.progress>0?job.progress+"%":""
+      $("bar").classList.toggle("starting",!job.progress)
       $("bar").style.width=job.progress+"%"
-      $("stage").textContent=job.label
+      $("stage").textContent=stopping?"Stopping analysis":job.label
       await new Promise(resolve=>setTimeout(resolve,400))
     }
   } catch(error){errorBox(error.message)}
+  finally{clearInterval(timer)}
 }
 function replaceSong(action){
   if(!dirty) return action()

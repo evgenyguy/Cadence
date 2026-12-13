@@ -23,7 +23,8 @@ def decode(source, dest):
         "wav,mp3,flac,mov,mp4,m4a,3gp,3g2,mj2,aiff,ogg,aac,caf,matroska,webm,asf,wv,ape",
         "-i", str(source), "-map", "0:a:0", "-vn", "-t", str(LIMIT+1),
         "-ac", "2", "-ar", str(RATE), "-acodec", "pcm_s16le", "-y", str(dest)],
-        capture_output=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=120,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if result.returncode:
         raise ValueError("Could not open this audio. Try an unprotected WAV, MP3, FLAC, AIFF or M4A file.")
     duration = sf.info(dest).duration

@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import traceback
 
 from exports import pdf_file, midi_file
@@ -354,7 +355,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("No recording was found.")
                     capture.replace(source)
                 studio.cancel.clear()
-                studio.progress(0,"Opening the recording")
+                studio.progress(0,"Loading analysis tools")
                 threading.Thread(target=studio.worker,args=(source,folder,title),daemon=True).start()
             except Exception:
                 shutil.rmtree(folder,ignore_errors=True)
@@ -390,6 +391,27 @@ def create_server(folder):
     server.prefix = f"/{secrets.token_urlsafe(24)}/"
     return server
 
+def wait_for_host_exit():
+    """The host keeps its end of an otherwise empty pipe open for its lifetime."""
+    if sys.platform != "win32":
+        while sys.stdin.buffer.read(1):
+            pass
+        return
+
+    import _winapi
+    import msvcrt
+    # A pending CRT read locks descriptor 0. Native libraries can inspect
+    # that descriptor while importing NumPy, freezing the entire interpreter.
+    # Check the Windows handle directly, without starting a blocking read.
+    pipe = msvcrt.get_osfhandle(sys.stdin.fileno())
+    while True:
+        try:
+            _winapi.PeekNamedPipe(pipe)
+        except BrokenPipeError:
+            return
+        time.sleep(.25)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--session",type=Path)
@@ -407,14 +429,12 @@ def main():
             # closes if the window crashes, unlike the Windows parent PID.
             def watch_input():
                 try:
-                    while sys.stdin.buffer.read(1):
-                        pass
+                    wait_for_host_exit()
                 finally:
                     stop()
             threading.Thread(target=watch_input,daemon=True).start()
         if args.parent:
             def check_parent():
-                import time
                 while os.getppid() == args.parent:
                     time.sleep(1)
                 stop()

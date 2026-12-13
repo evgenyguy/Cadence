@@ -11,12 +11,12 @@ CRCCheck force
 Name "Cadence"
 OutFile "${WORK}/Cadence-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\CadenceStudio"
-BrandingText "Cadence  0.2.0    /    Windows x64"
-VIProductVersion "0.2.0.0"
+BrandingText "Cadence  0.2.1    /    Windows x64"
+VIProductVersion "0.2.1.0"
 VIAddVersionKey /LANG=1033 "ProductName" "Cadence"
 VIAddVersionKey /LANG=1033 "FileDescription" "Cadence setup for Windows x64"
-VIAddVersionKey /LANG=1033 "FileVersion" "0.2.0"
-VIAddVersionKey /LANG=1033 "ProductVersion" "0.2.0"
+VIAddVersionKey /LANG=1033 "FileVersion" "0.2.1"
+VIAddVersionKey /LANG=1033 "ProductVersion" "0.2.1"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Third-party notices are included with Cadence."
 
 !include "MUI2.nsh"
@@ -175,7 +175,7 @@ Section "Cadence" Core
     IfErrors failed
     WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${APPKEY}" "DisplayName" "Cadence"
-    WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.2.0"
+    WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "0.2.1"
     WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\Cadence.exe,0"
     WriteRegStr HKCU "${APPKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegStr HKCU "${APPKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'

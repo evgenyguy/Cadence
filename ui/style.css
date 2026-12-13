@@ -99,6 +99,10 @@ p{color:var(--muted);line-height:1.5;margin:0 0 16px;font-size:14px}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:13px 20px;background:var(--deep);color:white;border-radius:10px;box-shadow:0 3px 18px #183f3c26;max-width:80%;z-index:30}
 .progress{background:#e6efea;overflow:hidden;height:7px;border-radius:6px;margin:14px 0}
 .progress div{height:100%;background:#228675;width:0;transition:width .2s}
+#bar.starting{width:32%!important;border-radius:6px;animation:loadingBar 1.25s ease-in-out infinite alternate}
+@keyframes loadingBar{from{transform:translateX(0)}to{transform:translateX(212%)}}
+@media(prefers-reduced-motion:reduce){#bar.starting{animation:none}}
+#analysisTime{margin-right:auto;align-self:center;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 #pct{margin-left:auto;font-variant-numeric:tabular-nums}
 #capture{background:#eff5f1;padding:16px;border-radius:9px;margin:18px 0}
 #elapsed{font-size:27px;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
