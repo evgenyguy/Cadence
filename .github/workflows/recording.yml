@@ -1,0 +1,35 @@
+name: Diagnose Windows recording handoff
+"on":
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag
+        type: string
+        required: true
+      sha256:
+        description: Windows setup SHA-256
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  recording:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Run the deployed server with a simulated microphone handoff
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+          HASH: ${{ inputs.sha256 }}
+        run: |
+          if ($env:TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or $env:HASH -notmatch '^[a-f0-9]{64}$') { throw 'Invalid inputs' }
+          $file = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/Cadence-Setup-x64.exe"
+          curl.exe -fsSL --retry 2 --output setup.exe -- $file
+          if ((Get-FileHash setup.exe).Hash -ne $env:HASH) { throw 'Wrong installer digest' }
+          7z x -y -oapp setup.exe | Out-Null
+          if ($LASTEXITCODE) { throw 'Failed to unpack' }
+          python -u Windows/check_recording.py app
